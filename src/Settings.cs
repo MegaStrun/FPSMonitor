@@ -51,8 +51,9 @@ namespace FPSMonitor {
         }
         internal string Text(Reading f,Hardware h){
             var m=new string[8];
-            m[0]=FormatFps(f.Fps);m[1]=f.Ms.ToString("0.00")+" ms";
-            m[2]="1% Low "+(f.Low>0?f.Low.ToString("0"):"—");
+            m[0]=f.HasFrames?FormatFps(f.Fps):"FPS  —";
+            m[1]=f.HasFrames?f.Ms.ToString("0.00")+" ms":"— ms";
+            m[2]="1% Low "+(f.HasFrames&&f.Low>0?f.Low.ToString("0"):"—");
             m[3]="GPU "+Fmt(h.Load,"0","%");m[4]=Fmt(h.Temp,"0","°C");
             m[5]="VRAM "+Fmt(h.Vram,"0.0"," GB");m[6]="CPU "+Fmt(h.Cpu,"0","%");m[7]="RAM "+Fmt(h.Ram,"0.0"," GB");
             return String.Join("   │   ",Items.Select(i=>m[i]));

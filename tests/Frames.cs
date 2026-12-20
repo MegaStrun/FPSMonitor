@@ -33,8 +33,15 @@ class Frames {
             Marshal.ThrowExceptionForHR(D3D11CreateDeviceAndSwapChain(IntPtr.Zero,1,IntPtr.Zero,0,IntPtr.Zero,0,7,ref d,out swap,out dev,out level,out ctx));
             var present=(Present)Marshal.GetDelegateForFunctionPointer(Marshal.ReadIntPtr(Marshal.ReadIntPtr(swap),IntPtr.Size*8),typeof(Present));
             var timer=Stopwatch.StartNew();
+            bool simulateGap=Array.IndexOf(args,"gap")>=0;
             int count=0;
             while(timer.ElapsedMilliseconds<int.Parse(args[0])){
+                // Simulate a loading screen after the initial nine-second detection period.
+                if(simulateGap&&timer.ElapsedMilliseconds>=11000&&timer.ElapsedMilliseconds<15000){
+                    Application.DoEvents();
+                    Thread.Sleep(16);
+                    continue;
+                }
                 Marshal.ThrowExceptionForHR(present(swap,0,0));
                 Application.DoEvents();
                 count++;

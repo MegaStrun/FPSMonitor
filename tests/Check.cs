@@ -10,6 +10,22 @@ using System.Runtime.InteropServices;
 using FPSMonitor;
 class Check{
  static void Test(bool result,string msg){if(!result)throw new Exception("FAILED "+msg);Console.WriteLine("PASS "+msg);}
+ static void CheckRecovery(){
+    var watch=new CaptureWatch(100);
+    Test(!watch.ProbeExpired(9099,false)&&watch.ProbeExpired(9100,false)&&!watch.ProbeExpired(9100,true),"initial detection timeout only for automatic targets");
+    Test(!watch.ShouldRestart(1100,true,false)&&watch.Confirmed,"confirm on first valid reading");
+    Test(!watch.ProbeExpired(30000,false)&&!watch.ShouldRestart(30000,false,false),"confirmed game survives missing frames");
+    Test(!watch.ShouldRestart(34000,true,false)&&!watch.ShouldRestart(60000,false,false),"each gap starts a fresh timer");
+    Test(!watch.ShouldRestart(74999,false,false)&&watch.ShouldRestart(75000,false,false),"restart after continuous gap");
+    Test(!watch.ShouldRestart(120000,false,false)&&!watch.ShouldRestart(120100,false,true),"bound recovery during a single outage");
+    watch.ShouldRestart(121000,true,false);
+    Test(watch.ShouldRestart(122000,false,true),"recover immediately from collector exit after valid frames");
+    Test(new CaptureWatch(122000).ProbeExpired(131000,false),"next target starts unconfirmed");
+    using(var hw=new Hardware{Cpu=42}){
+        var s=new Settings();s.Items.Add(2);s.Items.Add(6);
+        Test(s.Text(new Reading(),hw)=="FPS  —   │   — ms   │   1% Low —   │   CPU 42%","gap keeps hardware visible without stale frame values");
+    }
+ }
  static void Render(PanelUI p,int i){
     p.Find<TabControl>("Tabs").SelectedIndex=i;
     var el=(FrameworkElement)p.Win.Content;
@@ -27,6 +43,7 @@ class Check{
  [DllImport("user32.dll",EntryPoint="GetWindowLongW")]static extern int GetStyle(IntPtr h,int index);
  [STAThread]static int Main(){
     try{
+        CheckRecovery();
         var frames=new Frames(42);
         frames.Line("Application,ProcessID,SwapChainAddress,TimeInSeconds,msBetweenPresents");
         for(int i=0;i<200;i++){

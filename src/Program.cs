@@ -28,9 +28,10 @@ namespace FPSMonitor {
         int hotkey=-1;
         bool hidden,quitting;
         Capture capture;
+        CaptureWatch watch;
         Game game;
         IntPtr last,failed;
-        long started,nextHardware,retry,lastFront;
+        long nextHardware,retry,lastFront;
         string failure="";
         void Open(){
             panel.Win.Show();panel.Win.WindowState=WindowState.Normal;panel.Win.Activate();
@@ -58,8 +59,16 @@ namespace FPSMonitor {
         }
         void Stop(){
             hud.Hide();hw.Dispose();
+            watch=null;
+            ReleaseCollector();
+        }
+        void ReleaseCollector(){
             var old=capture;capture=null;
             if(old!=null)cleanup=System.Threading.Tasks.Task.Run(()=>old.Dispose());
+        }
+        bool StartCollector(long now){
+            try{capture=new Capture(game.Pid);nextHardware=0;return true;}
+            catch(Exception e){Fail("采集失败 · "+e.Message,now);return false;}
         }
         void Fail(string message,long now){
             Stop();failed=game.Window;retry=now+30000;failure=message;panel.Status(message);
@@ -82,8 +91,8 @@ namespace FPSMonitor {
                     if(candidate.Matches(s)){
                         if(capture==null||candidate.Pid!=capture.Pid){
                             Stop();game=candidate;
-                            try{capture=new Capture(game.Pid);started=now;nextHardware=0;}
-                            catch(Exception e){Fail("采集失败 · "+e.Message,now);return;}
+                            if(!StartCollector(now))return;
+                            watch=new CaptureWatch(now);
                         }else game=candidate;
                     }else if(capture!=null&&s.HideBackground&&now-lastFront>=1200)Stop();
                 }
@@ -91,11 +100,16 @@ namespace FPSMonitor {
             if(capture==null){panel.Status(failed==fg&&failed!=IntPtr.Zero?failure:"等待游戏进入前台");return;}
             if(fg!=game.Window&&s.HideBackground)return;
             string error=capture.Error;
-            if(error.Length!=0){Fail(error,now);return;}
-            var data=capture.Frames.Get(s.Items.Contains(2));
-            if(data.Samples<2){
+            bool exited=error.Length!=0;
+            var data=exited?new Reading():capture.Frames.Get(s.Items.Contains(2));
+            if(exited&&capture.AccessDenied){Fail(error,now);return;}
+            if(watch.ShouldRestart(now,data.HasFrames,exited)){
+                ReleaseCollector();
+                if(!StartCollector(now))return;
+            }else if(exited){Fail(error,now);return;}
+            if(!watch.Confirmed){
                 hud.Hide();panel.Status("等待帧数据 · "+game.Name);
-                if(!game.Explicit&&now-started>9000)Fail("未检测到持续渲染 · "+game.Name,now);
+                if(watch.ProbeExpired(now,game.Explicit))Fail("未检测到持续渲染 · "+game.Name,now);
                 return;
             }
             if(now>=nextHardware){
@@ -103,7 +117,7 @@ namespace FPSMonitor {
                 catch(Exception){hw.Dispose();}
                 nextHardware=now+1000;
             }
-            panel.Status((hidden?"信息条已隐藏 · ":"正在监控 · ")+game.Name);
+            panel.Status((hidden?"信息条已隐藏 · ":data.HasFrames?"正在监控 · ":"等待帧数据 · ")+game.Name);
             if(!hidden)hud.Draw(s.Text(data,hw),game.Area,s);
         }
         Program(bool startup,bool silent,EventWaitHandle signal){

@@ -13,10 +13,21 @@ namespace FPSMonitor {
         [DllImport("user32.dll",EntryPoint="GetWindowLongW")]static extern int WindowBits(IntPtr h,int index);
         [STAThread]public static int Integration(){
             var app=new Application{ShutdownMode=ShutdownMode.OnExplicitShutdown};
-            var path=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"Frames.exe");
-            new Settings{Enabled=false,Key=0,Auto=false,Games={path}}.Write();
+            bool gapTest=Array.IndexOf(Environment.GetCommandLineArgs(),"--gap")>=0;
+            var root=AppDomain.CurrentDomain.BaseDirectory;
+            var path=Path.Combine(root,"Frames.exe");
+            var settings=new Settings{Enabled=false,Key=0,Auto=gapTest};
+            if(gapTest){
+                // Use a recognized installation directory, without explicitly listing this game.
+                var games=Directory.CreateDirectory(Path.Combine(root,"Games"));
+                var target=Path.Combine(games.FullName,"Frames.exe");
+                File.Copy(path,target,true);
+                path=target;
+            }else settings.Games.Add(path);
+            settings.Write();
+            string args=gapTest?"20000 offscreen gap":"7000 offscreen";
             using(var signal=new EventWaitHandle(false,EventResetMode.AutoReset))
-            using(var renderer=Process.Start(new ProcessStartInfo(path,"7000 offscreen"){UseShellExecute=false,CreateNoWindow=true,RedirectStandardOutput=true})){
+            using(var renderer=Process.Start(new ProcessStartInfo(path,args){UseShellExecute=false,CreateNoWindow=true,RedirectStandardOutput=true})){
                 var h=new IntPtr(long.Parse(renderer.StandardOutput.ReadLine()));
                 var p=new Program(true,false,signal);
                 p.tick.Stop();
@@ -26,6 +37,9 @@ namespace FPSMonitor {
                 var timer=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(250)};
                 int time=0;
                 bool ok=false;
+                Capture original=null;
+                bool gapSeen=false;
+                var duration=Stopwatch.StartNew();
                 timer.Tick+=(o,e)=>{
                     time++;
                     try{p.UpdateForWindow(h);}
@@ -35,7 +49,26 @@ namespace FPSMonitor {
                         Console.WriteLine(ex.StackTrace);
                         timer.Stop();p.Quit();return;
                     }
-                    Console.WriteLine("{0} {1} {2}",time,h,p.panel.Find<TextBlock>("Status").Text);
+                    if(gapTest){
+                        // Keep the same foreground handle throughout the gap and recovery.
+                        if(p.hud.IsVisible&&original==null&&!p.game.Explicit)original=p.capture;
+                        if(original!=null){
+                            if(original!=p.capture||!p.hud.IsVisible){
+                                Console.WriteLine("FAIL lost capture or HUD after {0} ms",duration.ElapsedMilliseconds);
+                                timer.Stop();p.Quit();return;
+                            }
+                            var label=((TextBlock)p.hud.Content).Text;
+                            if(!gapSeen&&label.StartsWith("FPS  —")){
+                                Console.WriteLine("PASS expired values replaced after {0} ms",duration.ElapsedMilliseconds);
+                                gapSeen=true;
+                            }else if(gapSeen&&label.StartsWith("FPS  ")&&!label.StartsWith("FPS  —")&&original.Frames.Get(false).Samples>=2){
+                                Console.WriteLine("PASS resumed without changing focus after {0} ms",duration.ElapsedMilliseconds);
+                                ok=true;timer.Stop();p.Quit();return;
+                            }
+                        }
+                        if(duration.ElapsedMilliseconds>19000){timer.Stop();p.Quit();}
+                        return;
+                    }
                     if(p.hud.IsVisible&&time>7){
                         var overlay=new WindowInteropHelper(p.hud).Handle;
                         Game.Rect r;GetWindowRect(overlay,out r);
@@ -51,7 +84,7 @@ namespace FPSMonitor {
                     if(time>=21){timer.Stop();p.Quit();}
                 };
                 timer.Start();app.Run();renderer.WaitForExit(8000);
-                Console.WriteLine(ok?"PASS real ETW, offscreen overlay, focus loss and stop":"FAIL");
+                Console.WriteLine(ok?(gapTest?"PASS auto-detected frame gap":"PASS real ETW, offscreen overlay, focus loss and stop"):"FAIL");
                 return ok?0:1;
             }
         }

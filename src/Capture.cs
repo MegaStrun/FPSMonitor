@@ -12,6 +12,37 @@ namespace FPSMonitor {
     sealed class Reading {
         public double Fps, Ms, Low;
         public int Samples;
+        public bool HasFrames {get{return Samples>=2;}}
+    }
+
+    // One watch per target, retained across a restart of its collector.
+    sealed class CaptureWatch {
+        const long ProbeMs=9000, RecoveryMs=15000;
+        readonly long started;
+        long? gapSince;
+        bool confirmed, restarted;
+
+        public CaptureWatch(long now){started=now;}
+        public bool Confirmed {get{return confirmed;}}
+
+        public bool ProbeExpired(long now,bool manual){
+            return !manual&&!confirmed&&now-started>=ProbeMs;
+        }
+
+        public bool ShouldRestart(long now,bool hasFrames,bool exited){
+            if(hasFrames){
+                confirmed=true;
+                gapSince=null;
+                restarted=false;
+                return false;
+            }
+            if(!confirmed||restarted)return false;
+            if(!gapSince.HasValue)gapSince=now;
+            if(!exited&&now-gapSince.Value<RecoveryMs)return false;
+            // At most one retry per outage. A loading screen may legitimately last minutes.
+            restarted=true;
+            return true;
+        }
     }
 
     // Input is PresentMon v1 stdout, measured in seconds and milliseconds, independent of pipe timing.
@@ -86,10 +117,13 @@ namespace FPSMonitor {
         readonly Process child=new Process();
         volatile string error="";
         readonly System.Threading.Timer flush;
+        public bool AccessDenied {
+            get {return child.HasExited&&(child.ExitCode==6||error.IndexOf("access denied",StringComparison.OrdinalIgnoreCase)>=0);}
+        }
         public string Error {
             get {
                 if(!child.HasExited)return "";
-                return child.ExitCode==6||error.IndexOf("access denied",StringComparison.OrdinalIgnoreCase)>=0 ?
+                return AccessDenied ?
                     "采集权限不足，请查看「运行设置」" : "采集已结束 · 代码 "+child.ExitCode+" "+error;
             }
         }
