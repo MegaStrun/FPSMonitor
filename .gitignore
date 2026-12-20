@@ -1,0 +1,33 @@
+# Only source, tests, project metadata and dependency notices are published.
+/*
+!/.gitignore
+!/.gitattributes
+!/LICENSE
+!/README.md
+!/app.manifest
+!/build.ps1
+!/src/
+/src/*
+!/src/*.cs
+!/src/*.xaml
+!/tests/
+/tests/*
+!/tests/*.cs
+!/vendor/
+/vendor/*
+!/vendor/LICENSE.txt
+!/vendor/THIRD_PARTY.txt
+
+# Local configuration and build output
+settings.json
+.env*
+*.user
+*.pfx
+*.key
+*.exe
+*.dll
+*.pdb
+*.zip
+*.log
+*.etl
+*.csv
